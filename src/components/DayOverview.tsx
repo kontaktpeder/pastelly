@@ -8,6 +8,7 @@ import { useLocale } from '@/hooks/useLocale';
 import type { Event } from '@/hooks/useEvents';
 import { OVERLAY_MARK, type DisplayEvent } from '@/hooks/useOverlayEvents';
 import { WORK_BLOCK_MARK } from '@/hooks/useWorkSchedule';
+import { SHIFT_BLOCK_MARK } from '@/hooks/usePlandayShifts';
 import type { HouseholdMember } from '@/hooks/useHousehold';
 import SheetActionDock from '@/components/SheetActionDock';
 import { hapticLight } from '@/lib/native/haptics';
@@ -218,12 +219,15 @@ const DayOverview = ({
                 const time = sheetTimeLines(ev, locale);
                 const detailLines: string[] = [];
                 if (multiLabel) detailLines.push(multiLabel);
-                if (ev.isWorkBlock) detailLines.push(t('event.workBlockHint'));
+                if (ev.isShiftBlock) detailLines.push(t('planday.shiftHint'));
+                else if (ev.isWorkBlock) detailLines.push(t('event.workBlockHint'));
                 else if (ev.isOverlay) detailLines.push(t('event.overlayHint'));
                 if (ev.location) detailLines.push(addressDisplayLabel(ev.location));
 
                 let mark: ReactNode = null;
-                if (ev.isWorkBlock) {
+                if (ev.isShiftBlock) {
+                  mark = <SheetMark icon={BriefcaseBusiness} color={SHIFT_BLOCK_MARK.ink} />;
+                } else if (ev.isWorkBlock) {
                   mark = <SheetMark icon={BriefcaseBusiness} color={WORK_BLOCK_MARK.ink} />;
                 } else if (ev.isOverlay) {
                   const fromWork = (ev.sourceHouseholdKind || '').toLowerCase() === 'work';
@@ -279,23 +283,26 @@ const DayOverview = ({
                 );
               }
 
-              if (ev.isWorkBlock) {
+              if (ev.isWorkBlock || ev.isShiftBlock) {
+                const mark = ev.isShiftBlock ? SHIFT_BLOCK_MARK : WORK_BLOCK_MARK;
                 return (
                   <button
                     key={ev.id}
                     type="button"
                     onClick={() => onPickEvent(ev)}
                     className="w-full rounded-xl p-3 text-left"
-                    style={{ backgroundColor: WORK_BLOCK_MARK.soft }}
+                    style={{ backgroundColor: mark.soft }}
                   >
                     <div className="flex items-center gap-2">
-                      <BriefcaseBusiness size={16} strokeWidth={2.25} className="shrink-0" style={{ color: WORK_BLOCK_MARK.ink }} />
+                      <BriefcaseBusiness size={16} strokeWidth={2.25} className="shrink-0" style={{ color: mark.ink }} />
                       <span className="min-w-0 flex-1">
                         <span className="block truncate text-lg font-semibold">{ev.title}</span>
                         {timeLabel && (
                           <p className="mt-0.5 text-base text-muted-foreground">{timeLabel}</p>
                         )}
-                        <p className="mt-1 text-base text-muted-foreground">{t('event.workBlockHint')}</p>
+                        <p className="mt-1 text-base text-muted-foreground">
+                          {t(ev.isShiftBlock ? 'planday.shiftHint' : 'event.workBlockHint')}
+                        </p>
                       </span>
                     </div>
                     {ev.location && (

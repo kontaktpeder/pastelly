@@ -9,6 +9,7 @@ import {
   type DisplayEvent,
 } from '@/hooks/useOverlayEvents';
 import { mergeWorkBlocks, useWorkScheduleBlocks } from '@/hooks/useWorkSchedule';
+import { usePlandayShifts } from '@/hooks/usePlandayShifts';
 import type { HouseholdMember } from '@/hooks/useHousehold';
 import type { Highlight } from '@/pages/Index';
 import DayOverview from '@/components/DayOverview';
@@ -58,10 +59,11 @@ const DesktopDayPanel = ({
   const { data: localEvents = [] } = useEventsForDate(householdId, dateStr);
   const { data: overlays = [] } = useOverlayEventsForRange(householdId, dateStr, dateStr);
   const { data: workBlocks = [] } = useWorkScheduleBlocks(householdId, dateStr, dateStr);
+  const { data: shiftBlocks = [] } = usePlandayShifts(householdId, dateStr, dateStr);
 
   const events = useMemo(
-    () => mergeWorkBlocks(mergeEventsWithOverlays(localEvents, overlays), workBlocks),
-    [localEvents, overlays, workBlocks],
+    () => mergeWorkBlocks(mergeWorkBlocks(mergeEventsWithOverlays(localEvents, overlays), workBlocks), shiftBlocks),
+    [localEvents, overlays, workBlocks, shiftBlocks],
   );
 
   return (
@@ -85,7 +87,7 @@ const DesktopDayPanel = ({
           calendarKind={calendarKind}
           canSeedWeek={canSeedWeek}
           onPickEvent={(ev) => {
-            if (ev.isWorkBlock) setWorkBlock(ev);
+            if (ev.isWorkBlock || ev.isShiftBlock) setWorkBlock(ev);
             else if (ev.isOverlay) setOverlayEvent(ev);
             else setDetailEvent(ev);
           }}

@@ -4,6 +4,7 @@ import { format, addDays, subDays, isToday } from 'date-fns';
 import { getMonthTheme } from '@/lib/monthTheme';
 import { useEventsForDate, type Event } from '@/hooks/useEvents';
 import { mergeWorkBlocks, useWorkScheduleBlocks } from '@/hooks/useWorkSchedule';
+import { usePlandayShifts } from '@/hooks/usePlandayShifts';
 import type { DisplayEvent } from '@/hooks/useOverlayEvents';
 import WorkBlockSheet from '@/components/WorkBlockSheet';
 import {
@@ -66,7 +67,8 @@ const ListView = ({
   const dateStr = format(selectedDate, 'yyyy-MM-dd');
   const { data: localEvents = [] } = useEventsForDate(householdId, dateStr);
   const { data: workBlocks = [] } = useWorkScheduleBlocks(householdId, dateStr, dateStr);
-  const events = mergeWorkBlocks(localEvents, workBlocks);
+  const { data: shiftBlocks = [] } = usePlandayShifts(householdId, dateStr, dateStr);
+  const events = mergeWorkBlocks(mergeWorkBlocks(localEvents, workBlocks), shiftBlocks);
   const { data: listItems = [] } = useListItemsForDate(householdId, dateStr);
   const createItem = useCreateListItem();
   const toggleItem = useToggleListItem();
@@ -203,10 +205,14 @@ const ListView = ({
                   calendarKind={calendarKind}
                   highlight={highlight}
                   onTap={(e) => {
-                    if ((e as DisplayEvent).isWorkBlock) setWorkBlock(e as DisplayEvent);
+                    if ((e as DisplayEvent).isWorkBlock || (e as DisplayEvent).isShiftBlock) setWorkBlock(e as DisplayEvent);
                     else setSelectedEvent(e);
                   }}
-                  onLongPress={(e) => onEditEvent?.(e)}
+                  onLongPress={(e) => {
+                    const display = e as DisplayEvent;
+                    if (display.isWorkBlock || display.isShiftBlock) return;
+                    onEditEvent?.(e);
+                  }}
                   getMemberForEvent={getMemberForEvent}
                 />
               ))

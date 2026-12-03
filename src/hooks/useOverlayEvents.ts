@@ -22,6 +22,8 @@ export type DisplayEvent = Event & {
   isOverlay?: boolean;
   /** Read-only production block from Work. Never a Pastelly event row. */
   isWorkBlock?: boolean;
+  /** Read-only shift from a member's Planday feed. Never a Pastelly event row. */
+  isShiftBlock?: boolean;
   workUrl?: string | null;
   sourceHouseholdId?: string;
   sourceHouseholdName?: string;
