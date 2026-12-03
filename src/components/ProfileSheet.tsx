@@ -30,6 +30,7 @@ import DailyDigestSettings from '@/components/DailyDigestSettings';
 import GoogleCalendarConnect from '@/components/GoogleCalendarConnect';
 import { AppLocaleSettings, CalendarLocaleSettings } from '@/components/LocaleSettings';
 import AgentApiSettings from '@/components/AgentApiSettings';
+import PlandaySettings from '@/components/PlandaySettings';
 import CenteredPopup from '@/components/CenteredPopup';
 import SendMemberNote from '@/components/SendMemberNote';
 import { useLocale } from '@/hooks/useLocale';
@@ -688,6 +689,8 @@ const ProfileSheet = ({
                 </p>
 
                 <AppLocaleSettings />
+
+                <PlandaySettings fieldStyle={fieldStyle} primaryStyle={primaryStyle} rule={rule} />
 
                 <AgentApiSettings fieldStyle={fieldStyle} primaryStyle={primaryStyle} rule={rule} />
 

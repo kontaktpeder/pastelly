@@ -18,6 +18,7 @@ import {
   type DisplayEvent,
 } from '@/hooks/useOverlayEvents';
 import { mergeWorkBlocks, useWorkScheduleBlocks, WORK_BLOCK_MARK } from '@/hooks/useWorkSchedule';
+import { SHIFT_BLOCK_MARK, usePlandayShifts } from '@/hooks/usePlandayShifts';
 import { resolveCategoryVisuals, getMemberColorMap } from '@/lib/categoryPresentation';
 import { EVENT_CATEGORY_META } from '@/lib/eventCategories';
 import { getMonthTheme, sundayAccentForMonth, withAlpha } from '@/lib/monthTheme';
@@ -330,6 +331,12 @@ const CalendarView = ({ householdId, members, currentMemberId, calendarKind = 'h
     isError: workError,
   } = useWorkScheduleBlocks(householdId, overlayRange.start, overlayRange.end);
   const workBlocks = workFetched || workError ? (workRaw ?? []) : [];
+  const {
+    data: shiftRaw,
+    isFetched: shiftFetched,
+    isError: shiftError,
+  } = usePlandayShifts(householdId, overlayRange.start, overlayRange.end);
+  const shiftBlocks = shiftFetched || shiftError ? (shiftRaw ?? []) : [];
 
   useEffect(() => {
     setMarksVisible(false);
@@ -390,11 +397,15 @@ const CalendarView = ({ householdId, members, currentMemberId, calendarKind = 'h
       const m = slot.date.getMonth();
       const monthOverlays = eventsForMonth(overlayEvents, y, m);
       const monthWork = eventsForMonth(workBlocks, y, m);
-      const merged = mergeWorkBlocks(mergeEventsWithOverlays(local, monthOverlays), monthWork);
+      const monthShifts = eventsForMonth(shiftBlocks, y, m);
+      const merged = mergeWorkBlocks(
+        mergeWorkBlocks(mergeEventsWithOverlays(local, monthOverlays), monthWork),
+        monthShifts,
+      );
       map.set(slot.index, buildEventsByDate(merged));
     });
     return map;
-  }, [eventsM2, eventsM1, events, eventsP1, eventsP2, overlayEvents, workBlocks, fetchSlots]);
+  }, [eventsM2, eventsM1, events, eventsP1, eventsP2, overlayEvents, workBlocks, shiftBlocks, fetchSlots]);
 
   const eventsByDate = eventsByIndex.get(liveIndex) ?? {};
 
@@ -810,7 +821,7 @@ const CalendarView = ({ householdId, members, currentMemberId, calendarKind = 'h
           onClose={() => setDaySheetDate(null)}
           onPickEvent={(ev) => {
             const display = ev as DisplayEvent;
-            if (display.isWorkBlock) {
+            if (display.isWorkBlock || display.isShiftBlock) {
               setWorkBlock(display);
               return;
             }
@@ -1232,14 +1243,14 @@ const DayCell = ({
   const renderEventMark = (ev: DisplayEvent) => {
     const evHighlighted = highlight && highlight.eventId === ev.id;
 
-    if (ev.isWorkBlock) {
+    if (ev.isWorkBlock || ev.isShiftBlock) {
       return (
         <div
           key={ev.id}
           title={ev.title}
           className={`${DAY_MARK} ${evHighlighted ? 'ring-1 ring-primary/40 rounded-sm' : ''}`}
         >
-          <MarkGlyph Icon={BriefcaseBusiness} color={WORK_BLOCK_MARK.ink} />
+          <MarkGlyph Icon={BriefcaseBusiness} color={ev.isShiftBlock ? SHIFT_BLOCK_MARK.ink : WORK_BLOCK_MARK.ink} />
         </div>
       );
     }
@@ -1331,12 +1342,15 @@ const DayCell = ({
               const segEvent = seg.event as DisplayEvent;
               const isOverlay = !!segEvent.isOverlay;
               const isWorkBlock = !!segEvent.isWorkBlock;
-              const member = isOverlay || isWorkBlock ? undefined : getMemberForEvent(seg.event);
-              const visuals = isWorkBlock
-                ? WORK_BLOCK_MARK
-                : isOverlay
-                  ? OVERLAY_MARK
-                  : resolveCategoryVisuals(seg.event.category, getMemberColorMap(member));
+              const isShiftBlock = !!segEvent.isShiftBlock;
+              const member = isOverlay || isWorkBlock || isShiftBlock ? undefined : getMemberForEvent(seg.event);
+              const visuals = isShiftBlock
+                ? SHIFT_BLOCK_MARK
+                : isWorkBlock
+                  ? WORK_BLOCK_MARK
+                  : isOverlay
+                    ? OVERLAY_MARK
+                    : resolveCategoryVisuals(seg.event.category, getMemberColorMap(member));
               const evHighlighted = highlight && highlight.eventId === seg.event.id;
 
               return (

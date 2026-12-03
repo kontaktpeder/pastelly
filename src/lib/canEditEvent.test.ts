@@ -32,6 +32,16 @@ describe('canEditEvent', () => {
     ).toBe(false);
   });
 
+  it('blocks editing a Planday shift', () => {
+    expect(
+      canEditEvent(
+        { owner_member_id: 'a', visibility_type: 'all_members', isShiftBlock: true },
+        'a',
+        'home',
+      ),
+    ).toBe(false);
+  });
+
   it('blocks work members from editing others events', () => {
     expect(
       canEditEvent(

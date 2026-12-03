@@ -1,0 +1,2 @@
+# Reads a member's Planday iCal. The feed URL stays in member_shift_feeds.
+verify_jwt = true
