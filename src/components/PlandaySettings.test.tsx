@@ -36,7 +36,8 @@ describe('PlandaySettings', () => {
 
   it('keeps the feed link out of the screen and rejects other hosts', async () => {
     renderSettings();
-    expect(await screen.findByText('Lim inn lenken til vaktene dine. De vises i kalenderen, og endres i Planday.')).toBeInTheDocument();
+    expect(await screen.findByText('Planday')).toBeInTheDocument();
+    expect(screen.getByText('Lim inn lenken til vaktene dine. De vises i kalenderen, og endres i Planday.')).toBeInTheDocument();
 
     const input = screen.getByPlaceholderText('https://ical….planday.cloud/…');
     fireEvent.change(input, { target: { value: 'https://example.com/not-planday' } });
