@@ -381,6 +381,10 @@ const ProfileSheet = ({
   };
 
   const isOwner = currentMember.role === 'owner';
+  const googleHouseholdId =
+    resolveCalendarKind(household) === 'home'
+      ? household.id
+      : memberships.find((m) => resolveCalendarKind(m.household) === 'home')?.household_id;
 
   return (
     <>
@@ -583,8 +587,10 @@ const ProfileSheet = ({
                 <p className="font-calendar text-[0.68rem] font-bold uppercase tracking-[0.18em]" style={{ color: theme.base }}>
                   {t('profile.settingsThis')}
                 </p>
-                {household.kind !== 'work' && (
+                {resolveCalendarKind(household) !== 'work' ? (
                   <GoogleCalendarConnect householdId={household.id} />
+                ) : (
+                  <p className="text-sm text-muted-foreground">{t('profile.googleOnHome')}</p>
                 )}
                 <DailyDigestSettings member={currentMember} />
                 <CategoryColorSettings member={currentMember} calendarKind={household.kind} />
@@ -688,9 +694,23 @@ const ProfileSheet = ({
                   {t('profile.accountHint')}
                 </p>
 
-                <AppLocaleSettings />
+                <div className="space-y-3 rounded-2xl border px-4 py-4" style={fieldStyle}>
+                  <p
+                    className="m-0 font-calendar text-[0.68rem] font-bold uppercase leading-none tracking-[0.2em]"
+                    style={{ color: theme.base }}
+                  >
+                    {t('profile.integrations')}
+                  </p>
+                  <p className="text-sm text-muted-foreground">{t('profile.integrationsHint')}</p>
+                  <PlandaySettings fieldStyle={fieldStyle} primaryStyle={primaryStyle} rule={rule} />
+                  {googleHouseholdId ? (
+                    <GoogleCalendarConnect householdId={googleHouseholdId} />
+                  ) : (
+                    <p className="text-sm text-muted-foreground">{t('profile.googleOnHome')}</p>
+                  )}
+                </div>
 
-                <PlandaySettings fieldStyle={fieldStyle} primaryStyle={primaryStyle} rule={rule} />
+                <AppLocaleSettings />
 
                 <AgentApiSettings fieldStyle={fieldStyle} primaryStyle={primaryStyle} rule={rule} />
 

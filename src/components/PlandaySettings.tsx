@@ -24,7 +24,6 @@ async function callPlanday(body: Record<string, string>): Promise<Record<string,
 export default function PlandaySettings({
   fieldStyle,
   primaryStyle,
-  rule,
 }: {
   fieldStyle: CSSProperties;
   primaryStyle: CSSProperties;
@@ -72,7 +71,7 @@ export default function PlandaySettings({
   const message = error === 'invalid_url' ? t('planday.invalid') : error;
 
   return (
-    <section className="space-y-3 border-t pt-4" style={{ borderColor: rule }}>
+    <section className="space-y-3">
       <p
         className="m-0 font-calendar text-[0.68rem] font-bold uppercase leading-none tracking-[0.2em]"
         style={{ color: primaryStyle.backgroundColor }}

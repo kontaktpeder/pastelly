@@ -85,7 +85,7 @@ const CalendarSwitcher = ({
               <UserRound size={18} strokeWidth={2.2} className="shrink-0 opacity-70" aria-hidden />
               <span className="min-w-0">
                 <span className="block truncate">{t('profile.account')}</span>
-                <span className="block text-[11px] text-muted-foreground">{t('profile.accountHint')}</span>
+                <span className="block text-[11px] text-muted-foreground">{t('profile.accountMenuHint')}</span>
               </span>
             </button>
           </div>
