@@ -11,6 +11,8 @@
     "preview": "vite preview",
     "test": "vitest run",
     "test:watch": "vitest",
+    "mobile": "npm --prefix mobile start",
+    "mobile:web": "npm --prefix mobile run web",
     "cap:sync": "ONESIGNAL_DISABLE_LOCATION=true npm run build && ONESIGNAL_DISABLE_LOCATION=true npx cap sync",
     "cap:ios": "ONESIGNAL_DISABLE_LOCATION=true npm run build && ONESIGNAL_DISABLE_LOCATION=true npx cap sync ios && npx cap open ios",
     "cap:android": "ONESIGNAL_DISABLE_LOCATION=true npm run build && ONESIGNAL_DISABLE_LOCATION=true npx cap sync android && npx cap open android",
