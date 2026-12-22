@@ -4,6 +4,7 @@ import {
   HIEM_CALENDAR_SUMMARY_EN,
   HIEM_CALENDAR_SUMMARY_NB,
   DEFAULT_TZ,
+  activeMemberQuery,
   corsPreflight,
   decodeState,
   encodeState,
@@ -184,6 +185,13 @@ async function handleCallback(
     return Response.redirect(fallback, 302);
   }
 
+  if (!(await userIsMember(admin, state.userId, state.householdId))) {
+    return Response.redirect(
+      appendQuery(state.returnTo, { google: 'error', reason: 'forbidden' }),
+      302,
+    );
+  }
+
   const redirectUri = `${cfg.supabaseUrl}/functions/v1/google-calendar/callback`;
   const tokenRes = await fetch('https://oauth2.googleapis.com/token', {
     method: 'POST',
@@ -360,6 +368,7 @@ async function pushEvent(
     for (const link of links as any[]) {
       const conn = link.external_calendar_connections;
       if (conn.user_id !== args.userId) continue;
+      if (!(await userIsMember(admin, args.userId, conn.household_id))) continue;
       const access = await getValidAccessToken(admin, conn, args.clientId, args.clientSecret);
       await fetch(
         `https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(conn.external_calendar_id)}/events/${encodeURIComponent(link.external_event_id)}`,
@@ -371,6 +380,10 @@ async function pushEvent(
       await admin.from('external_event_links').delete().eq('id', link.id);
     }
     return { ok: true, deleted: true };
+  }
+
+  if (!(await userIsMember(admin, args.userId, event.household_id))) {
+    return { ok: false, error: 'not_a_member' };
   }
 
   const { data: conn } = await admin
@@ -494,12 +507,12 @@ async function pullChanges(
   let updated = 0;
   let removed = 0;
 
-  const { data: member } = await admin
-    .from('household_members')
-    .select('id, timezone')
-    .eq('household_id', args.householdId)
-    .eq('user_id', args.userId)
-    .maybeSingle();
+  const { data: member } = await activeMemberQuery(
+    admin,
+    args.userId,
+    args.householdId,
+    'id, timezone',
+  ).maybeSingle();
 
   if (!member) return { ok: false, error: 'not_a_member' };
 
@@ -650,11 +663,7 @@ async function backfillPush(
 }
 
 async function userIsMember(admin: Admin, userId: string, householdId: string) {
-  const { data } = await admin
-    .from('household_members')
-    .select('id')
-    .eq('user_id', userId)
-    .eq('household_id', householdId)
+  const { data } = await activeMemberQuery(admin, userId, householdId)
     .maybeSingle();
   return !!data;
 }
@@ -669,11 +678,7 @@ async function householdLocale(admin: Admin, householdId: string) {
 }
 
 async function memberTimezone(admin: Admin, userId: string, householdId: string) {
-  const { data } = await admin
-    .from('household_members')
-    .select('timezone')
-    .eq('user_id', userId)
-    .eq('household_id', householdId)
+  const { data } = await activeMemberQuery(admin, userId, householdId, 'timezone')
     .maybeSingle();
   return (data as any)?.timezone || DEFAULT_TZ;
 }

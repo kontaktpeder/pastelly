@@ -57,6 +57,30 @@ export function routeAfterFunction(pathname: string): string {
   return parts.slice(idx + 1).join('/');
 }
 
+type MembershipQueryResult<T> = T & {
+  eq(column: string, value: unknown): MembershipQueryResult<T>;
+};
+
+type MembershipSelectClient<T> = {
+  from(table: 'household_members'): {
+    select(columns: string): MembershipQueryResult<T>;
+  };
+};
+
+export function activeMemberQuery<T>(
+  admin: MembershipSelectClient<T>,
+  userId: string,
+  householdId: string,
+  columns = 'id',
+) {
+  return admin
+    .from('household_members')
+    .select(columns)
+    .eq('user_id', userId)
+    .eq('household_id', householdId)
+    .eq('is_active', true);
+}
+
 function pad(n: number) {
   return String(n).padStart(2, '0');
 }
