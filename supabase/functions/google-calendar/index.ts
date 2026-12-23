@@ -184,6 +184,13 @@ async function handleCallback(
     return Response.redirect(fallback, 302);
   }
 
+  if (!(await userIsMember(admin, state.userId, state.householdId))) {
+    return Response.redirect(
+      appendQuery(state.returnTo, { google: 'error', reason: 'forbidden' }),
+      302,
+    );
+  }
+
   const redirectUri = `${cfg.supabaseUrl}/functions/v1/google-calendar/callback`;
   const tokenRes = await fetch('https://oauth2.googleapis.com/token', {
     method: 'POST',
@@ -372,6 +379,9 @@ async function pushEvent(
     }
     return { ok: true, deleted: true };
   }
+
+  const memberOk = await userIsMember(admin, args.userId, event.household_id);
+  if (!memberOk) return { ok: false, error: 'forbidden' };
 
   const { data: conn } = await admin
     .from('external_calendar_connections')
@@ -655,6 +665,7 @@ async function userIsMember(admin: Admin, userId: string, householdId: string) {
     .select('id')
     .eq('user_id', userId)
     .eq('household_id', householdId)
+    .eq('is_active', true)
     .maybeSingle();
   return !!data;
 }
