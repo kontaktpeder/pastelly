@@ -64,6 +64,48 @@ export function withAlpha(hex: string, alpha: number): string {
   return `rgba(${r}, ${g}, ${b}, ${Math.max(0, Math.min(1, alpha))})`;
 }
 
+function channelLuminance(channel: number): number {
+  const s = channel / 255;
+  return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+}
+
+function contrastRatio(a: string, b: string): number {
+  const luma = (hex: string) => {
+    const clean = hex.replace('#', '');
+    const n = parseInt(clean, 16);
+    const r = (n >> 16) & 255;
+    const g = (n >> 8) & 255;
+    const bl = n & 255;
+    return 0.2126 * channelLuminance(r) + 0.7152 * channelLuminance(g) + 0.0722 * channelLuminance(bl);
+  };
+  const hi = Math.max(luma(a), luma(b));
+  const lo = Math.min(luma(a), luma(b));
+  return (hi + 0.05) / (lo + 0.05);
+}
+
+function mixHex(hexA: string, hexB: string, amount: number): string {
+  const parse = (hex: string) => {
+    const n = parseInt(hex.replace('#', ''), 16);
+    return { r: (n >> 16) & 255, g: (n >> 8) & 255, b: n & 255 };
+  };
+  const a = parse(hexA);
+  const b = parse(hexB);
+  const t = Math.max(0, Math.min(1, amount));
+  const to = (v: number) => Math.round(v).toString(16).padStart(2, '0');
+  return `#${to(a.r + (b.r - a.r) * t)}${to(a.g + (b.g - a.g) * t)}${to(a.b + (b.b - a.b) * t)}`;
+}
+
+/** White when it stays readable, otherwise ink darkened until it clears 4.5:1. */
+export function textOnStrong(fill: string): string {
+  if (contrastRatio(fill, '#FFFFFF') >= 4.5) return '#FFFFFF';
+  if (contrastRatio(fill, PASTEL.ink) >= 4.5) return PASTEL.ink;
+  for (let t = 0.2; t <= 1; t += 0.1) {
+    const next = mixHex(PASTEL.ink, '#000000', t);
+    if (contrastRatio(fill, next) >= 4.5) return next;
+  }
+  return '#000000';
+}
+
 export const fonts = {
   display: 'Nunito_800ExtraBold',
   displaySemi: 'Nunito_700Bold',

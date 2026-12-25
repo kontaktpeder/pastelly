@@ -34,7 +34,13 @@
           "imageWidth": 120
         }
       ],
-      "expo-sqlite"
+      "expo-sqlite",
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Pastelly leser vaktplaner fra bilder du velger."
+        }
+      ]
     ],
     "experiments": {
       "typedRoutes": true,

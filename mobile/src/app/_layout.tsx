@@ -48,6 +48,7 @@ export default function RootLayout() {
           <Stack.Screen name="calendar" />
           <Stack.Screen name="profile" options={{ presentation: 'modal', animation: 'slide_from_bottom' }} />
           <Stack.Screen name="event/new" options={{ presentation: 'modal', animation: 'slide_from_bottom' }} />
+          <Stack.Screen name="event/import" options={{ presentation: 'modal', animation: 'slide_from_bottom' }} />
           <Stack.Screen name="event/[id]" options={{ presentation: 'modal', animation: 'slide_from_bottom' }} />
           <Stack.Screen name="auth/callback" />
           <Stack.Screen name="reset-password" />

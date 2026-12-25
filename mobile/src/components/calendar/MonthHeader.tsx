@@ -1,4 +1,5 @@
 import { Pressable, Text, View } from 'react-native';
+import { VerticalText } from '@/components/calendar/VerticalText';
 import {
   formatMonthHeaderLabel,
   HEADER_BAND_PX,
@@ -24,7 +25,10 @@ export function MonthHeader({
   const month = formatMonthHeaderLabel(date);
   const fontSize = monthHeaderFontPx(month.label, month.showDot, width);
   const year = String(date.getFullYear());
-  const digitSize = (fontSize * HEADER_YEAR_STACK_RATIO) / Math.max(year.length, 1);
+  const yearSize = (fontSize * HEADER_YEAR_STACK_RATIO) / Math.max(year.length, 1);
+  // Montserrat Black capitals sit in the upper part of the em box. Match that band
+  // so the divider and year share the month baseline instead of the line-box bottom.
+  const letterBand = Math.round(fontSize * 0.7);
 
   return (
     <Pressable
@@ -51,41 +55,44 @@ export function MonthHeader({
               color,
               textTransform: 'capitalize',
               letterSpacing: -fontSize * 0.04,
+              includeFontPadding: false,
             }}
           >
             {month.label}
             {month.showDot ? (
-              <Text style={{ fontFamily: fonts.calendar, fontSize: fontSize * 0.62, color }}>.</Text>
+              <Text
+                style={{
+                  fontFamily: fonts.calendar,
+                  fontSize: fontSize * 0.62,
+                  lineHeight: fontSize,
+                  color,
+                  marginLeft: fontSize * month.dotGapEm,
+                }}
+              >
+                .
+              </Text>
             ) : null}
           </Text>
         </View>
         <View
           style={{
             width: HEADER_YEAR_COL_PX,
-            height: fontSize,
+            height: letterBand,
+            marginBottom: Math.max(0, fontSize - letterBand),
             flexDirection: 'row',
             alignItems: 'center',
             justifyContent: 'center',
             gap: 8,
           }}
         >
-          <View style={{ width: 1, alignSelf: 'stretch', backgroundColor: color, opacity: 0.9 }} />
-          <View style={{ width: digitSize, height: fontSize, justifyContent: 'space-between', alignItems: 'center' }}>
-            {year.split('').map((digit, index) => (
-              <Text
-                key={`${digit}-${index}`}
-                style={{
-                  fontFamily: fonts.calendar,
-                  fontSize: digitSize,
-                  lineHeight: digitSize,
-                  color,
-                  includeFontPadding: false,
-                }}
-              >
-                {digit}
-              </Text>
-            ))}
-          </View>
+          <View style={{ width: 1, height: letterBand, backgroundColor: color, opacity: 0.9 }} />
+          <VerticalText
+            text={year}
+            size={yearSize}
+            color={color}
+            fontFamily={fonts.calendar}
+            letterSpacing={-yearSize * 0.03}
+          />
         </View>
       </View>
     </Pressable>
