@@ -43,7 +43,8 @@ export function monthTitle(date: Date): string {
 }
 
 export function weekdayLabels(): string[] {
-  return ['man', 'tir', 'ons', 'tor', 'fre', 'lør', 'søn'];
+  const monday = startOfWeek(new Date(), { weekStartsOn: WEEK_STARTS_ON });
+  return Array.from({ length: 7 }, (_, index) => format(addDays(monday, index), 'EEEEEE', { locale: nb }));
 }
 
 export function longDayLabel(date: Date): string {

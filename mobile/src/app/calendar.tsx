@@ -1,59 +1,142 @@
-import { useMemo, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   Modal,
+  PanResponder,
   Pressable,
   ScrollView,
   StyleSheet,
   Text,
+  useWindowDimensions,
   View,
 } from 'react-native';
 import { Redirect, router } from 'expo-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import * as Haptics from 'expo-haptics';
+import { addMonths, endOfMonth, startOfMonth } from 'date-fns';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { CalendarSwitcherButton, CalendarSwitcherMenu } from '@/components/calendar/CalendarSwitcher';
+import { MonthGrid, markTitle } from '@/components/calendar/MonthGrid';
+import { MonthHeader } from '@/components/calendar/MonthHeader';
+import { YearMonthPicker } from '@/components/calendar/YearMonthPicker';
 import { Field, PrimaryButton } from '@/components/ui';
 import { useApp } from '@/context/AppProvider';
-import { categoryLabel, categoryMark } from '@/lib/categories';
+import { adjacentCalendarId } from '@/lib/calendarStack';
 import {
-  eventOccursOn,
+  buildEventsByDate,
+  eventsOverlappingMonth,
+  isReadOnlyMark,
+  mergeById,
+  overlayToDisplayEvent,
+  shiftToDisplayEvent,
+  workBlockToDisplayEvent,
+  type DisplayEvent,
+  type OverlayEventRow,
+  type ShiftBlock,
+  type WorkBlock,
+} from '@/lib/calendarMarks';
+import { categoryLabel } from '@/lib/categories';
+import {
   eventTimeLabel,
   formatYmd,
   longDayLabel,
   monthGrid,
-  monthRange,
-  monthTitle,
-  shiftMonth,
   weekdayLabels,
 } from '@/lib/dates';
-import { memberColor, monthAccent, PASTEL, sundayAccent, fonts, withAlpha } from '@/lib/theme';
+import { monthAccent, PASTEL, sundayAccent, fonts, withAlpha } from '@/lib/theme';
 import { supabase } from '@/lib/supabase';
 import type { CalendarEvent, ListItem } from '@/lib/types';
+
+const STACK_COMMIT_PX = 64;
+
+function rangeAround(date: Date): { start: string; end: string } {
+  return {
+    start: formatYmd(startOfMonth(addMonths(date, -1))),
+    end: formatYmd(endOfMonth(addMonths(date, 1))),
+  };
+}
+
+async function fetchHouseholdEvents(householdId: string, start: string, end: string): Promise<DisplayEvent[]> {
+  const { data, error } = await supabase
+    .from('events')
+    .select('*')
+    .eq('household_id', householdId)
+    .lte('event_date', end)
+    .or(`end_date.gte.${start},end_date.is.null`)
+    .order('event_date')
+    .order('start_time');
+  if (error) throw error;
+  return ((data ?? []) as CalendarEvent[]).filter((event) => (event.end_date || event.event_date) >= start);
+}
 
 export default function CalendarScreen() {
   const { user, household, currentMember, members, memberships, setActiveHouseholdId } = useApp();
   const queryClient = useQueryClient();
+  const { width } = useWindowDimensions();
   const [cursor, setCursor] = useState(() => new Date());
   const [eventsHidden, setEventsHidden] = useState(true);
   const [day, setDay] = useState<Date | null>(null);
   const [switcherOpen, setSwitcherOpen] = useState(false);
+  const [pickerOpen, setPickerOpen] = useState(false);
   const [listTitle, setListTitle] = useState('');
-
-  const range = monthRange(cursor);
+  const range = rangeAround(cursor);
   const eventsQuery = useQuery({
     queryKey: ['events', household?.id, range.start, range.end],
     enabled: !!household?.id,
+    queryFn: () => fetchHouseholdEvents(household!.id, range.start, range.end),
+  });
+
+  const overlayQuery = useQuery({
+    queryKey: ['overlay-events', household?.id, range.start, range.end],
+    enabled: !!household?.id,
+    queryFn: async () => {
+      const { data, error } = await supabase.rpc('get_overlay_events_for_household', {
+        p_household_id: household!.id,
+        p_start_date: range.start,
+        p_end_date: range.end,
+      });
+      if (error) throw error;
+      return ((data ?? []) as OverlayEventRow[]).map(overlayToDisplayEvent);
+    },
+  });
+
+  const workLinkQuery = useQuery({
+    queryKey: ['work-org-link', household?.id],
+    enabled: !!household?.id,
     queryFn: async () => {
       const { data, error } = await supabase
-        .from('events')
-        .select('*')
-        .eq('household_id', household!.id)
-        .lte('event_date', range.end)
-        .or(`end_date.gte.${range.start},end_date.is.null`)
-        .order('event_date')
-        .order('start_time');
+        .from('households')
+        .select('work_organization_id')
+        .eq('id', household!.id)
+        .maybeSingle();
       if (error) throw error;
-      return ((data ?? []) as CalendarEvent[]).filter((event) => (event.end_date || event.event_date) >= range.start);
+      return (data?.work_organization_id as string | null) ?? null;
+    },
+  });
+
+  const workQuery = useQuery({
+    queryKey: ['work-schedule', household?.id, range.start, range.end],
+    enabled: !!household?.id && !!workLinkQuery.data,
+    queryFn: async () => {
+      const { data, error } = await supabase.functions.invoke('work-schedule', {
+        body: { household_id: household!.id, from: range.start, to: range.end },
+      });
+      if (error) throw error;
+      if (data?.error) throw new Error(String(data.error));
+      return ((data?.blocks ?? []) as WorkBlock[]).map((block) => workBlockToDisplayEvent(block, household!.id));
+    },
+  });
+
+  const shiftQuery = useQuery({
+    queryKey: ['planday-shifts', household?.id, range.start, range.end],
+    enabled: !!household?.id,
+    staleTime: 10 * 60 * 1000,
+    queryFn: async () => {
+      const { data, error } = await supabase.functions.invoke('planday-shifts', {
+        body: { op: 'list', household_id: household!.id, from: range.start, to: range.end },
+      });
+      if (error || !data || !Array.isArray(data.blocks)) return [];
+      return (data.blocks as ShiftBlock[]).map((block) => shiftToDisplayEvent(block, household!.id));
     },
   });
 
@@ -74,15 +157,70 @@ export default function CalendarScreen() {
     },
   });
 
-  const events = eventsQuery.data ?? [];
+  const merged = useMemo(() => {
+    const local = eventsQuery.data ?? [];
+    const overlays = overlayQuery.data ?? [];
+    const work = workLinkQuery.data ? (workQuery.data ?? []) : [];
+    const shifts = shiftQuery.data ?? [];
+    return mergeById(mergeById(mergeById(local, overlays), work), shifts);
+  }, [eventsQuery.data, overlayQuery.data, workLinkQuery.data, workQuery.data, shiftQuery.data]);
+
   const accent = monthAccent(cursor);
   const days = useMemo(() => monthGrid(cursor), [cursor]);
   const today = formatYmd(new Date());
+  const eventsByDate = useMemo(
+    () => buildEventsByDate(eventsOverlappingMonth(merged, cursor.getFullYear(), cursor.getMonth())),
+    [merged, cursor],
+  );
+  const neighbourEventsByDate = useMemo(() => {
+    const prev = addMonths(cursor, -1);
+    const next = addMonths(cursor, 1);
+    return {
+      ...buildEventsByDate(eventsOverlappingMonth(merged, prev.getFullYear(), prev.getMonth())),
+      ...buildEventsByDate(eventsOverlappingMonth(merged, next.getFullYear(), next.getMonth())),
+    };
+  }, [merged, cursor]);
+
+  const shiftMonthBy = useCallback((delta: number) => {
+    void Haptics.selectionAsync();
+    setCursor((value) => addMonths(startOfMonth(value), delta));
+  }, []);
+
+  const shiftCalendar = useCallback(
+    (direction: 1 | -1) => {
+      if (!household || memberships.length < 2) return;
+      const nextId = adjacentCalendarId(memberships, household.id, direction);
+      if (!nextId) return;
+      void Haptics.selectionAsync();
+      setActiveHouseholdId(nextId);
+    },
+    [household, memberships, setActiveHouseholdId],
+  );
+
+  const pan = useMemo(
+    () =>
+      PanResponder.create({
+        onMoveShouldSetPanResponder: (_event, gesture) =>
+          Math.abs(gesture.dx) > 16 || Math.abs(gesture.dy) > 16,
+        onPanResponderRelease: (_event, gesture) => {
+          const horizontal = Math.abs(gesture.dx) > Math.abs(gesture.dy) * 1.1;
+          if (horizontal && Math.abs(gesture.dx) >= 48) {
+            shiftMonthBy(gesture.dx < 0 ? 1 : -1);
+            return;
+          }
+          if (Math.abs(gesture.dy) >= STACK_COMMIT_PX && Math.abs(gesture.dy) > Math.abs(gesture.dx) * 1.1) {
+            shiftCalendar(gesture.dy < 0 ? 1 : -1);
+          }
+        },
+      }),
+    [shiftCalendar, shiftMonthBy],
+  );
 
   if (!user) return <Redirect href="/auth" />;
   if (!household || !currentMember) return <Redirect href="/" />;
 
-  const dayEvents = day ? events.filter((event) => eventOccursOn(event, formatYmd(day))) : [];
+  const dayEvents = day ? (eventsByDate[formatYmd(day)] || neighbourEventsByDate[formatYmd(day)] || []) : [];
+  const marksReady = !eventsQuery.isLoading;
 
   const addListItem = async () => {
     if (!listTitle.trim() || !day) return;
@@ -98,103 +236,97 @@ export default function CalendarScreen() {
     }
   };
 
+  const openDay = (date: Date) => {
+    void Haptics.selectionAsync();
+    if (date.getMonth() !== cursor.getMonth() || date.getFullYear() !== cursor.getFullYear()) {
+      setCursor(date);
+    }
+    setDay(date);
+  };
+
   return (
     <SafeAreaView style={[styles.safe, { backgroundColor: PASTEL.calendarPaper }]}>
-      <View style={styles.top}>
-        <Pressable onPress={() => setSwitcherOpen(true)} style={styles.calendarChip}>
-          <Text style={styles.calendarName}>{household.name}</Text>
-        </Pressable>
-        <Pressable
-          onPress={() => router.push('/profile')}
-          style={[styles.avatar, { backgroundColor: memberColor(currentMember.color_token) }]}
-        >
-          <Text style={styles.avatarLabel}>{currentMember.display_name.slice(0, 1).toUpperCase()}</Text>
-        </Pressable>
-      </View>
-
-      <View style={styles.monthRow}>
-        <Pressable onPress={() => setCursor((value) => shiftMonth(value, -1))} style={styles.navBtn}>
-          <Text style={[styles.navLabel, { color: accent }]}>‹</Text>
-        </Pressable>
-        <Pressable onPress={() => setCursor(new Date())} style={{ flex: 1 }}>
-          <Text style={[styles.month, { color: accent }]}>{monthTitle(cursor)}</Text>
-          <Text style={[styles.year, { color: accent }]}>{cursor.getFullYear()}</Text>
-        </Pressable>
-        <Pressable onPress={() => setCursor((value) => shiftMonth(value, 1))} style={styles.navBtn}>
-          <Text style={[styles.navLabel, { color: accent }]}>›</Text>
-        </Pressable>
-      </View>
-
-      <View style={styles.weekdays}>
-        {weekdayLabels().map((label, index) => (
-          <Text
-            key={label}
-            style={[styles.weekday, { color: index === 6 ? sundayAccent(cursor.getMonth()) : accent }]}
-          >
-            {label}
-          </Text>
-        ))}
-      </View>
-
-      {eventsQuery.isLoading ? (
-        <ActivityIndicator color={accent} style={{ marginTop: 24 }} />
-      ) : (
-        <View style={styles.grid}>
-          {days.map((date) => {
-            const key = formatYmd(date);
-            const inMonth = date.getMonth() === cursor.getMonth();
-            const marks = events.filter((event) => eventOccursOn(event, key));
-            return (
-              <Pressable
-                key={key}
-                onPress={() => {
-                  void Haptics.selectionAsync();
-                  if (!inMonth) setCursor(date);
-                  setDay(date);
-                }}
-                onLongPress={() => {
-                  void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-                  router.push({ pathname: '/event/new', params: { date: key } });
-                }}
-                style={styles.cell}
-              >
-                <View style={[styles.dayNum, key === today && { borderColor: accent, borderWidth: 2 }]}>
-                  <Text style={[styles.dayText, { color: inMonth ? PASTEL.ink : withAlpha(accent, 0.35) }]}>
-                    {date.getDate()}
-                  </Text>
-                </View>
-                {!eventsHidden ? (
-                  <View style={styles.marks}>
-                    {marks.slice(0, 3).map((event) => (
-                      <Text key={event.id} style={[styles.mark, { color: accent }]} numberOfLines={1}>
-                        {categoryMark(event.category)}
-                      </Text>
-                    ))}
-                    {marks.length > 3 ? <Text style={styles.more}>+{marks.length - 3}</Text> : null}
-                  </View>
-                ) : null}
-              </Pressable>
-            );
-          })}
+      <View style={styles.shell} {...pan.panHandlers}>
+        <View style={styles.switcherAnchor}>
+          <CalendarSwitcherButton household={household} onPress={() => setSwitcherOpen((value) => !value)} />
         </View>
-      )}
 
-      <View style={styles.footer}>
-        <Pressable
-          onPress={() => setEventsHidden((value) => !value)}
-          style={[styles.pill, { backgroundColor: withAlpha(accent, 0.16) }]}
-        >
-          <Text style={[styles.pillLabel, { color: accent }]}>
-            {eventsHidden ? 'Vis aktiviteter' : 'Skjul aktiviteter'}
-          </Text>
-        </Pressable>
-        <Pressable
-          onPress={() => router.push({ pathname: '/event/new', params: { date: formatYmd(day ?? new Date()) } })}
-          style={[styles.add, { backgroundColor: accent }]}
-        >
-          <Text style={styles.addLabel}>+</Text>
-        </Pressable>
+        <MonthHeader
+          date={cursor}
+          width={width}
+          color={accent}
+          paper={PASTEL.calendarPaper}
+          onPress={() => setPickerOpen(true)}
+        />
+
+        <View style={styles.weekdays}>
+          {weekdayLabels().map((label, index) => (
+            <Text
+              key={label}
+              style={[styles.weekday, { color: index === 6 ? sundayAccent(cursor.getMonth()) : accent }]}
+            >
+              {label}
+            </Text>
+          ))}
+        </View>
+
+        {!marksReady ? (
+          <ActivityIndicator color={accent} style={{ marginTop: 24 }} />
+        ) : (
+          <MonthGrid
+            monthDate={cursor}
+            days={days}
+            eventsByDate={eventsByDate}
+            neighbourEventsByDate={neighbourEventsByDate}
+            members={members}
+            accent={accent}
+            marksVisible={!eventsHidden}
+            todayKey={today}
+            onPressDay={openDay}
+            onLongPressDay={(date) => {
+              void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+              if (date.getMonth() !== cursor.getMonth()) setCursor(date);
+              router.push({ pathname: '/event/new', params: { date: formatYmd(date) } });
+            }}
+          />
+        )}
+
+        <View style={styles.footer}>
+          <Pressable
+            onPress={() => setEventsHidden((value) => !value)}
+            style={[styles.pill, { backgroundColor: withAlpha(accent, 0.16) }]}
+          >
+            <Text style={[styles.pillLabel, { color: accent }]}>
+              {eventsHidden ? 'Vis aktiviteter' : 'Skjul aktiviteter'}
+            </Text>
+          </Pressable>
+        </View>
       </View>
+
+      {switcherOpen ? (
+        <Pressable style={StyleSheet.absoluteFill} onPress={() => setSwitcherOpen(false)}>
+          <CalendarSwitcherMenu
+            household={household}
+            memberships={memberships}
+            onSelect={setActiveHouseholdId}
+            onOpenSettings={(householdId) => {
+              setActiveHouseholdId(householdId);
+              router.push('/profile');
+            }}
+            onOpenAccount={() => router.push('/profile')}
+            onClose={() => setSwitcherOpen(false)}
+          />
+        </Pressable>
+      ) : null}
+
+      {pickerOpen ? (
+        <YearMonthPicker
+          year={cursor.getFullYear()}
+          month={cursor.getMonth()}
+          onJumpToMonth={(date) => setCursor(date)}
+          onClose={() => setPickerOpen(false)}
+        />
+      ) : null}
 
       <Modal visible={!!day} animationType="slide" transparent onRequestClose={() => setDay(null)}>
         <Pressable style={styles.backdrop} onPress={() => setDay(null)} />
@@ -208,6 +340,7 @@ export default function CalendarScreen() {
                 <Pressable
                   key={event.id}
                   onPress={() => {
+                    if (isReadOnlyMark(event)) return;
                     setDay(null);
                     router.push(`/event/${event.id}`);
                   }}
@@ -215,10 +348,16 @@ export default function CalendarScreen() {
                 >
                   <Text style={styles.eventTime}>{eventTimeLabel(event)}</Text>
                   <View style={{ flex: 1 }}>
-                    <Text style={styles.eventTitle}>{event.title}</Text>
+                    <Text style={styles.eventTitle}>{markTitle(event)}</Text>
                     <Text style={styles.eventMeta}>
-                      {categoryLabel(event.category, event.category_label_override)}
-                      {members.find((member) => member.id === event.owner_member_id)?.display_name
+                      {event.isOverlay
+                        ? 'Fra en annen kalender'
+                        : event.isWorkBlock
+                          ? 'Arbeidsblokk'
+                          : event.isShiftBlock
+                            ? 'Planday'
+                            : categoryLabel(event.category, event.category_label_override)}
+                      {!isReadOnlyMark(event) && members.find((member) => member.id === event.owner_member_id)?.display_name
                         ? ` · ${members.find((member) => member.id === event.owner_member_id)?.display_name}`
                         : ''}
                     </Text>
@@ -255,66 +394,24 @@ export default function CalendarScreen() {
           </ScrollView>
         </View>
       </Modal>
-
-      <Modal visible={switcherOpen} animationType="fade" transparent onRequestClose={() => setSwitcherOpen(false)}>
-        <Pressable style={styles.backdrop} onPress={() => setSwitcherOpen(false)} />
-        <View style={styles.switcher}>
-          {memberships.map((membership) => (
-            <Pressable
-              key={membership.household_id}
-              onPress={() => {
-                setActiveHouseholdId(membership.household_id);
-                setSwitcherOpen(false);
-              }}
-              style={styles.switchRow}
-            >
-              <Text style={styles.eventTitle}>{membership.household.name}</Text>
-              <Text style={styles.eventMeta}>{membership.household.kind === 'work' ? 'Jobb' : 'Hjem'}</Text>
-            </Pressable>
-          ))}
-        </View>
-      </Modal>
     </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
   safe: { flex: 1 },
-  top: {
-    paddingHorizontal: 16,
-    paddingTop: 4,
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
+  shell: { flex: 1 },
+  switcherAnchor: {
+    position: 'absolute',
+    top: 4,
+    right: 12,
+    zIndex: 5,
   },
-  calendarChip: {
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    borderRadius: 999,
-    backgroundColor: 'rgba(255,255,255,0.7)',
-  },
-  calendarName: { fontFamily: fonts.bodyBold, color: PASTEL.ink },
-  avatar: { width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center' },
-  avatarLabel: { fontFamily: fonts.bodyBold, color: '#fff' },
-  monthRow: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 8, paddingTop: 8 },
-  navBtn: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
-  navLabel: { fontSize: 32, lineHeight: 36 },
-  month: { fontFamily: fonts.calendar, fontSize: 34, textTransform: 'capitalize', textAlign: 'center' },
-  year: { fontFamily: fonts.calendar, fontSize: 16, textAlign: 'center', marginTop: -2 },
-  weekdays: { flexDirection: 'row', paddingHorizontal: 6, paddingTop: 8 },
-  weekday: { flex: 1, textAlign: 'center', fontFamily: fonts.calendar, fontSize: 12, textTransform: 'uppercase' },
-  grid: { flex: 1, flexDirection: 'row', flexWrap: 'wrap', paddingHorizontal: 6, paddingTop: 4 },
-  cell: { width: '14.285%', height: '16.2%', alignItems: 'center', paddingTop: 4 },
-  dayNum: { width: 32, height: 32, borderRadius: 16, alignItems: 'center', justifyContent: 'center' },
-  dayText: { fontFamily: fonts.digits, fontSize: 15 },
-  marks: { flexDirection: 'row', gap: 1, marginTop: 1 },
-  mark: { fontSize: 10 },
-  more: { fontFamily: fonts.body, fontSize: 9, color: PASTEL.muted },
-  footer: { paddingHorizontal: 16, paddingBottom: 8, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  pill: { minHeight: 40, paddingHorizontal: 16, borderRadius: 999, justifyContent: 'center' },
+  weekdays: { flexDirection: 'row', height: 32, alignItems: 'center' },
+  weekday: { flex: 1, textAlign: 'center', fontFamily: fonts.calendar, fontSize: 13, textTransform: 'uppercase' },
+  footer: { paddingHorizontal: 16, paddingTop: 10, paddingBottom: 8, alignItems: 'center' },
+  pill: { minHeight: 36, paddingHorizontal: 16, borderRadius: 999, justifyContent: 'center' },
   pillLabel: { fontFamily: fonts.bodyBold, fontSize: 14 },
-  add: { width: 52, height: 52, borderRadius: 26, alignItems: 'center', justifyContent: 'center' },
-  addLabel: { color: '#fff', fontSize: 30, lineHeight: 32 },
   backdrop: { flex: 1, backgroundColor: 'rgba(58,42,56,0.28)' },
   sheet: {
     maxHeight: '78%',
@@ -335,15 +432,4 @@ const styles = StyleSheet.create({
   check: { fontSize: 18 },
   listTitle: { fontFamily: fonts.body, fontSize: 16, color: PASTEL.ink },
   checked: { textDecorationLine: 'line-through', color: PASTEL.muted },
-  switcher: {
-    position: 'absolute',
-    left: 20,
-    right: 20,
-    top: 120,
-    backgroundColor: PASTEL.paper,
-    borderRadius: 24,
-    padding: 12,
-    gap: 4,
-  },
-  switchRow: { padding: 12, borderRadius: 16 },
 });

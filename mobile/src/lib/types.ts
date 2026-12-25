@@ -16,6 +16,8 @@ export type HouseholdMember = {
   is_active: boolean;
   avatar_url: string | null;
   show_in_other_calendars: boolean;
+  category_color_map?: Record<string, string> | null;
+  created_at?: string;
 };
 
 export type CalendarMembership = HouseholdMember & {
