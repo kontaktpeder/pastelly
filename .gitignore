@@ -15,6 +15,15 @@ dist-ssr
 # iOS local archives / exports
 ios/build/
 
+# Expo native app
+mobile/node_modules/
+mobile/.expo/
+mobile/dist/
+mobile/web-build/
+mobile/expo-env.d.ts
+mobile/ios/
+mobile/android/
+
 # Supabase CLI link state
 supabase/.temp/
 
